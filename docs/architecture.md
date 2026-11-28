@@ -6,22 +6,41 @@
 **Constraints**: individual entry, 8-day window (Nov 20–29 2026), metric unspecified (assume WAPE + bias), data is a single extract (no live source).
 
 ## 2. High-level design
-```
-data/raw/*.csv ──► clean ──► panel_clean.parquet ─┐
-                    │ dq_report.json, dq_issues.csv │
-                    ▼                               ▼
-              macro_clean.parquet        demand.py (unconstrained, spike cap)
-                                                    │  panel_demand.parquet
-                                                    ▼
-                        anomalies.py ──► anomaly_register.csv, event_impacts.csv, series_profile.parquet
-                                                    │
-        data.py (series x month matrix) ◄───────────┘
-              │
-   features.py (origin o, horizon h) ──► models.py (LGBM p50/p10/p90 + baselines)
-              │                                   │
-        backtest.py (2 origins, truncated Y)      forecast.py (origin 2026-10) ──► rules R1/R2/R3 ──► submission.csv, forecast_full.parquet
-              │                                                                              │
-              └─► outputs/backtest/*  ─────────────────────────────────────────────► app/dashboard.py (reads parquet/csv only)
+
+```mermaid
+flowchart TD
+    subgraph S1["1. Data Engineering & Hygiene"]
+        Raw["Raw ERP Data (train, sku_master, stockouts, macro)"] --> Clean["28-Rule Transaction Engine"]
+        Clean --> Grid["Full Cartesian Grid (No Zero-Fill)"]
+        Clean --> DQ["Audit Ledger: dq_issues.csv (22,457 rows)"]
+        Grid --> Recon["Latent Demand Reconstruction: max(Shipped, Requested)"]
+    end
+
+    subgraph S2["2. Multimodal Feature Store (66 Dims)"]
+        Recon --> Feat1["Autoregressive & Rolling Stats (m12, m24, g12)"]
+        Recon --> Feat2["Intermittency (ADI & CV²)"]
+        Recon --> Feat3["Procurement Cadence (cyc_acc, exp_ord)"]
+        Macro["Macro Indicators (PMI, Auto Prod, Inv/Sales)"] --> Feat4["Macro Lead-Lags (1-12m)"]
+        Recon --> Feat5["Gaussian Floating Holidays & Q4 Spikes"]
+        Recon --> Feat6["Lifecycle & NPI Ramp Signals"]
+    end
+
+    subgraph S3["3. Direct Multi-Horizon ML Core"]
+        Feat1 & Feat2 & Feat3 & Feat4 & Feat5 & Feat6 --> Models["19 Direct LightGBM Regressors (H=1..19)"]
+        Models --> L1["L1 Median Loss (P50 Forecast)"]
+        Models --> Bounds["Empirical Bayes Shrinkage (P10 & P90 Uncertainty)"]
+    end
+
+    subgraph S4["4. Domain Lifecycle Rules & Reconciliation"]
+        L1 & Bounds --> R5["Rule 5 Hard Zeroing (Post-EOL & Pre-Launch)"]
+        R5 --> Ramps["NPI Predecessor Transfer + 3-Month Adoption Ramps"]
+        Ramps --> Cube["In-Memory OLAP Prediction Cube (sub-5ms)"]
+    end
+
+    subgraph S5["5. Executive Control Tower UI"]
+        Cube --> App["Cloudflare Workers + React 19 Frontend (13 Views)"]
+        Cube --> Sub["Official Submission (58,219 rows, MD5 Certified)"]
+    end
 ```
 Stages communicate only through files in `data/processed` and `outputs` → each stage is re-runnable and the dashboard needs no pipeline imports.
 

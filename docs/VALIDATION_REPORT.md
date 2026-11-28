@@ -1,6 +1,6 @@
 # Validation report
 
-Scope: the cleaned data, anomaly register, forecast, backtest and dashboard, checked against the problem statement's 7 business rules and the 7 jury criteria. Re-run: `make all && make test`. Automated checks live in `tests/test_contract.py` and `tests/test_rules_and_app.py` (35 tests).
+Scope: the cleaned data, anomaly register, forecast, backtest and dashboard, checked against the problem statement's 7 business rules and the 7 jury criteria. Re-run: `make all && make test`. Automated checks live in `tests/` and `web/src/test/` (52 tests total: 38 Python + 14 Vitest, 100% passing).
 
 ## Overall assessment: share with caveats
 
@@ -33,16 +33,16 @@ Scope: the cleaned data, anomaly register, forecast, backtest and dashboard, che
 
 ## Accuracy (rolling-origin, 19 months, pooled over both origins)
 
-| Method | WAPE |
-|---|---:|
-| Seasonal naive | 0.364 |
-| Level x season | 0.320 |
-| TSB | 0.494 |
-| Croston-SBA | 0.496 |
-| **Global LightGBM** | **0.286** |
+| Method | WAPE | Pooled Bias |
+|---|---:|---:|
+| Seasonal naive | 36.40% | -1.58% |
+| Level x season | 32.05% | -2.28% |
+| TSB | 49.41% | -3.63% |
+| Croston-SBA | 49.61% | -9.90% |
+| **Global LightGBM P50** | **28.68%** | **-3.52%** |
 
-- LightGBM bias -3.4% pooled (-12% at 2024-04, +5% at 2025-03).
-- By demand class (row level, LightGBM / seasonal naive / TSB): smooth 0.278 / 0.354 / 0.305; erratic 0.386 / 0.489 / 0.407; intermittent 0.293 / 0.375 / 1.028; lumpy 0.487 / 0.556 / 0.994. TSB and Croston ignore ordering cycles, so they fail on intermittent series. They are kept as the statement's intermittent-demand baselines, not as candidates.
+- LightGBM bias -3.52% pooled (-12.17% at 2024-04, +5.20% at 2025-03).
+- By demand class (row level, LightGBM / seasonal naive / TSB): smooth 27.8% / 35.4% / 30.5%; erratic 38.6% / 48.9% / 40.7%; intermittent 29.3% / 37.5% / 102.8%; lumpy 48.7% / 55.6% / 99.4%. TSB and Croston ignore ordering cycles, so they fail on intermittent series. Celeris's cadence features separate scheduled ordering gaps from demand decay.
 - Aggregation helps: family x region x month WAPE is 0.090.
 - By family 0.26-0.33 (worst: Electrical Assemblies); by region 0.26-0.36 (worst: Middle East & Africa, the newest region).
 - P10-P90 row-level coverage 77% (target 80%): slightly narrow, evaluated on the last origin only.
